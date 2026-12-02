@@ -1,0 +1,1010 @@
+openapi: 3.0.3
+info:
+  title: API de Control de Finanzas Personales
+  description: |
+    Contrato de la API basado en el Excel `Control_Finanzas.xlsx`.
+
+    Hojas del Excel y su equivalente en la API:
+
+    | Hoja Excel     | Recurso en la API                                   |
+    |----------------|-----------------------------------------------------|
+    | Config         | `/configuracion`                                    |
+    | Ingresos       | `/ingresos`                                         |
+    | Gastos         | `/gastos`                                           |
+    | Compras USD    | `/compras-usd`                                      |
+    | Inversiones    | `/inversiones`                                      |
+    | Resumen        | `/resumen/mensual`, `/resumen/patrimonio`, `/resumen/proyeccion` |
+
+    Convenciones:
+    - Los montos son decimales (`BigDecimal` en Java). Nunca usar `double`.
+    - Las tasas (TNA, rendimientos, porcentajes) se expresan como fracción: `0.32` = 32 %.
+    - Las fechas van en formato ISO `YYYY-MM-DD`.
+    - Los campos `readOnly` los calcula el servidor (en el Excel eran fórmulas).
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local
+
+tags:
+  - name: Configuracion
+    description: Parámetros generales (hoja Config)
+  - name: Ingresos
+    description: Cobros en pesos (hoja Ingresos)
+  - name: Gastos
+    description: Gastos en pesos por categoría (hoja Gastos)
+  - name: ComprasUsd
+    description: Compras de dólares para ahorro (hoja Compras USD)
+  - name: Inversiones
+    description: Productos de inversión y ahorro (hoja Inversiones)
+  - name: Resumen
+    description: Reportes calculados (hoja Resumen)
+
+paths:
+  # ------------------------------------------------------------------
+  # CONFIGURACIÓN
+  # ------------------------------------------------------------------
+  /configuracion:
+    get:
+      tags: [Configuracion]
+      summary: Obtener la configuración actual
+      operationId: obtenerConfiguracion
+      responses:
+        '200':
+          description: Configuración vigente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Configuracion'
+    put:
+      tags: [Configuracion]
+      summary: Actualizar la configuración
+      description: Reemplaza los parámetros generales (dólar de referencia, objetivo mensual, etc.).
+      operationId: actualizarConfiguracion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Configuracion'
+      responses:
+        '200':
+          description: Configuración actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Configuracion'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+
+  # ------------------------------------------------------------------
+  # INGRESOS
+  # ------------------------------------------------------------------
+  /ingresos:
+    get:
+      tags: [Ingresos]
+      summary: Listar ingresos
+      operationId: listarIngresos
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+      responses:
+        '200':
+          description: Lista de ingresos ordenada por fecha
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ingreso'
+    post:
+      tags: [Ingresos]
+      summary: Registrar un ingreso
+      operationId: crearIngreso
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngresoRequest'
+      responses:
+        '201':
+          description: Ingreso creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ingreso'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+
+  /ingresos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Ingresos]
+      summary: Obtener un ingreso
+      operationId: obtenerIngreso
+      responses:
+        '200':
+          description: Ingreso encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ingreso'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [Ingresos]
+      summary: Modificar un ingreso
+      operationId: actualizarIngreso
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngresoRequest'
+      responses:
+        '200':
+          description: Ingreso actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ingreso'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Ingresos]
+      summary: Eliminar un ingreso
+      operationId: eliminarIngreso
+      responses:
+        '204':
+          description: Ingreso eliminado
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  # ------------------------------------------------------------------
+  # GASTOS
+  # ------------------------------------------------------------------
+  /gastos:
+    get:
+      tags: [Gastos]
+      summary: Listar gastos
+      operationId: listarGastos
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: categoria
+          in: query
+          required: false
+          description: Filtra por categoría
+          schema:
+            $ref: '#/components/schemas/CategoriaGasto'
+      responses:
+        '200':
+          description: Lista de gastos ordenada por fecha
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Gasto'
+    post:
+      tags: [Gastos]
+      summary: Registrar un gasto
+      description: No se registran acá las compras de dólares; para eso usar `/compras-usd`.
+      operationId: crearGasto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GastoRequest'
+      responses:
+        '201':
+          description: Gasto creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gasto'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+
+  /gastos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Gastos]
+      summary: Obtener un gasto
+      operationId: obtenerGasto
+      responses:
+        '200':
+          description: Gasto encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gasto'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [Gastos]
+      summary: Modificar un gasto
+      operationId: actualizarGasto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GastoRequest'
+      responses:
+        '200':
+          description: Gasto actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gasto'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Gastos]
+      summary: Eliminar un gasto
+      operationId: eliminarGasto
+      responses:
+        '204':
+          description: Gasto eliminado
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  # ------------------------------------------------------------------
+  # COMPRAS DE DÓLARES
+  # ------------------------------------------------------------------
+  /compras-usd:
+    get:
+      tags: [ComprasUsd]
+      summary: Listar compras de dólares
+      operationId: listarComprasUsd
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+      responses:
+        '200':
+          description: Compras ordenadas por fecha
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CompraUsd'
+    post:
+      tags: [ComprasUsd]
+      summary: Registrar una compra de dólares
+      operationId: crearCompraUsd
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompraUsdRequest'
+      responses:
+        '201':
+          description: Compra registrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompraUsd'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+
+  /compras-usd/resumen:
+    get:
+      tags: [ComprasUsd]
+      summary: Totales de compras de dólares
+      description: Total de USD comprados, costo total en pesos y cotización promedio (cabecera de la hoja Compras USD).
+      operationId: obtenerResumenComprasUsd
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+      responses:
+        '200':
+          description: Totales del período
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResumenComprasUsd'
+
+  /compras-usd/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [ComprasUsd]
+      summary: Obtener una compra de dólares
+      operationId: obtenerCompraUsd
+      responses:
+        '200':
+          description: Compra encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompraUsd'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [ComprasUsd]
+      summary: Modificar una compra de dólares
+      operationId: actualizarCompraUsd
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompraUsdRequest'
+      responses:
+        '200':
+          description: Compra actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompraUsd'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [ComprasUsd]
+      summary: Eliminar una compra de dólares
+      operationId: eliminarCompraUsd
+      responses:
+        '204':
+          description: Compra eliminada
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  # ------------------------------------------------------------------
+  # INVERSIONES
+  # ------------------------------------------------------------------
+  /inversiones:
+    get:
+      tags: [Inversiones]
+      summary: Listar inversiones y ahorros
+      description: Devuelve cada producto con sus valores calculados a la fecha de la consulta.
+      operationId: listarInversiones
+      parameters:
+        - name: moneda
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Moneda'
+        - name: tipo
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TipoInversion'
+      responses:
+        '200':
+          description: Lista de inversiones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Inversion'
+    post:
+      tags: [Inversiones]
+      summary: Registrar una inversión
+      operationId: crearInversion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InversionRequest'
+      responses:
+        '201':
+          description: Inversión creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inversion'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+
+  /inversiones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Inversiones]
+      summary: Obtener una inversión
+      operationId: obtenerInversion
+      responses:
+        '200':
+          description: Inversión encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inversion'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [Inversiones]
+      summary: Modificar una inversión
+      operationId: actualizarInversion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InversionRequest'
+      responses:
+        '200':
+          description: Inversión actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inversion'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Inversiones]
+      summary: Eliminar una inversión
+      operationId: eliminarInversion
+      responses:
+        '204':
+          description: Inversión eliminada
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  # ------------------------------------------------------------------
+  # RESUMEN
+  # ------------------------------------------------------------------
+  /resumen/mensual:
+    get:
+      tags: [Resumen]
+      summary: Resumen mes a mes
+      description: |
+        Tabla principal de la hoja Resumen. Por cada mes calcula ingresos, gastos,
+        USD comprados, costo en pesos, cotización promedio, saldo libre y cumplimiento
+        del objetivo de ahorro.
+
+        `saldoLibreArs = ingresosArs - gastosArs - costoUsdArs`
+      operationId: obtenerResumenMensual
+      parameters:
+        - name: desde
+          in: query
+          required: false
+          description: Primer mes a mostrar (día 1). Si se omite usa `primerMesResumen` de la configuración.
+          schema:
+            type: string
+            format: date
+        - name: meses
+          in: query
+          required: false
+          description: Cantidad de meses a mostrar
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 60
+            default: 12
+      responses:
+        '200':
+          description: Resumen mensual con fila de totales
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResumenMensual'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+
+  /resumen/patrimonio:
+    get:
+      tags: [Resumen]
+      summary: Cuánto tengo ahorrado hoy
+      description: Totales de inversiones y ahorros valuados al dólar de referencia de la configuración.
+      operationId: obtenerResumenPatrimonio
+      responses:
+        '200':
+          description: Patrimonio a la fecha
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResumenPatrimonio'
+
+  /resumen/proyeccion:
+    get:
+      tags: [Resumen]
+      summary: Proyección de ahorro total
+      description: |
+        Proyección simple: usa el rendimiento ponderado actual de la cartera y mantiene
+        constante el dólar. No considera inflación ni devaluación.
+
+        - `ahorroActualFuturoUsd = ahorroActualUsd * (1 + rendimientoMensual)^meses`
+        - `aportesAcumuladosUsd = aporte * ((1 + r)^meses - 1) / r` (o `aporte * meses` si r = 0)
+      operationId: obtenerProyeccionAhorro
+      parameters:
+        - name: meses
+          in: query
+          required: false
+          description: Meses a proyectar. Si se omite usa `mesesProyeccion` de la configuración.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 600
+        - name: aporteMensualUsd
+          in: query
+          required: false
+          description: Aporte mensual a simular. Si se omite usa `objetivoAhorroMensualUsd` de la configuración.
+          schema:
+            type: number
+            minimum: 0
+      responses:
+        '200':
+          description: Proyección calculada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProyeccionAhorro'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+
+components:
+  # ------------------------------------------------------------------
+  # PARÁMETROS REUTILIZABLES
+  # ------------------------------------------------------------------
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    Desde:
+      name: desde
+      in: query
+      required: false
+      description: Fecha inicial, inclusive
+      schema:
+        type: string
+        format: date
+    Hasta:
+      name: hasta
+      in: query
+      required: false
+      description: Fecha final, inclusive
+      schema:
+        type: string
+        format: date
+
+  # ------------------------------------------------------------------
+  # RESPUESTAS DE ERROR REUTILIZABLES
+  # ------------------------------------------------------------------
+  responses:
+    SolicitudInvalida:
+      description: Datos de entrada inválidos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NoEncontrado:
+      description: El recurso no existe
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    # ----------------------------------------------------------------
+    # ENUMS
+    # ----------------------------------------------------------------
+    Moneda:
+      type: string
+      enum: [ARS, USD]
+
+    CategoriaGasto:
+      type: string
+      description: Mismas categorías que la lista desplegable del Excel
+      enum:
+        - VIVIENDA
+        - SERVICIOS
+        - SUPERMERCADO
+        - TRANSPORTE
+        - SALUD
+        - OCIO
+        - SUSCRIPCIONES
+        - EDUCACION
+        - ROPA
+        - IMPUESTOS
+        - OTROS
+
+    TipoInversion:
+      type: string
+      description: |
+        Mismos tipos que la lista desplegable del Excel:
+        Fondo común, Plazo fijo, Cuenta remunerada, Bono / CEDEAR, Cripto, Efectivo / otros.
+      enum:
+        - FONDO_COMUN
+        - PLAZO_FIJO
+        - CUENTA_REMUNERADA
+        - BONO_CEDEAR
+        - CRIPTO
+        - EFECTIVO_OTROS
+
+    # ----------------------------------------------------------------
+    # CONFIGURACIÓN
+    # ----------------------------------------------------------------
+    Configuracion:
+      type: object
+      required:
+        - dolarReferencia
+        - objetivoAhorroMensualUsd
+        - primerMesResumen
+        - mesesProyeccion
+      properties:
+        dolarReferencia:
+          type: number
+          description: Dólar de referencia hoy (ARS por USD). Valúa las inversiones en USD y la proyección.
+          minimum: 0
+          exclusiveMinimum: true
+          example: 1450
+        objetivoAhorroMensualUsd:
+          type: number
+          description: Meta de compra mensual de dólares
+          minimum: 0
+          example: 500
+        primerMesResumen:
+          type: string
+          format: date
+          description: Primer mes del resumen. Debe ser el día 1 del mes.
+          example: '2026-11-01'
+        mesesProyeccion:
+          type: integer
+          description: Meses a proyectar en la proyección de ahorro
+          minimum: 1
+          example: 12
+
+    # ----------------------------------------------------------------
+    # INGRESOS
+    # ----------------------------------------------------------------
+    IngresoRequest:
+      type: object
+      required: [fecha, concepto, montoArs]
+      properties:
+        fecha:
+          type: string
+          format: date
+          example: '2026-11-05'
+        concepto:
+          type: string
+          maxLength: 200
+          example: Sueldo
+        montoArs:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          example: 1800000
+
+    Ingreso:
+      allOf:
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: integer
+              format: int64
+              readOnly: true
+        - $ref: '#/components/schemas/IngresoRequest'
+
+    # ----------------------------------------------------------------
+    # GASTOS
+    # ----------------------------------------------------------------
+    GastoRequest:
+      type: object
+      required: [fecha, categoria, concepto, montoArs]
+      properties:
+        fecha:
+          type: string
+          format: date
+          example: '2026-11-08'
+        categoria:
+          $ref: '#/components/schemas/CategoriaGasto'
+        concepto:
+          type: string
+          maxLength: 200
+          example: Compras del mes
+        montoArs:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          example: 220000
+
+    Gasto:
+      allOf:
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: integer
+              format: int64
+              readOnly: true
+        - $ref: '#/components/schemas/GastoRequest'
+
+    # ----------------------------------------------------------------
+    # COMPRAS DE DÓLARES
+    # ----------------------------------------------------------------
+    CompraUsdRequest:
+      type: object
+      required: [fecha, usdComprados, cotizacionCompra]
+      properties:
+        fecha:
+          type: string
+          format: date
+          example: '2026-11-06'
+        usdComprados:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          example: 500
+        cotizacionCompra:
+          type: number
+          description: Cotización de compra (ARS por USD)
+          minimum: 0
+          exclusiveMinimum: true
+          example: 1430
+        destino:
+          type: string
+          maxLength: 200
+          description: Dónde lo guardé / destino
+          example: Fondo USD Santander
+
+    CompraUsd:
+      allOf:
+        - type: object
+          required: [id, costoArs]
+          properties:
+            id:
+              type: integer
+              format: int64
+              readOnly: true
+            costoArs:
+              type: number
+              readOnly: true
+              description: usdComprados × cotizacionCompra
+              example: 715000
+        - $ref: '#/components/schemas/CompraUsdRequest'
+
+    ResumenComprasUsd:
+      type: object
+      properties:
+        totalUsdComprados:
+          type: number
+          example: 500
+        totalCostoArs:
+          type: number
+          example: 715000
+        cotizacionPromedio:
+          type: number
+          description: totalCostoArs / totalUsdComprados (0 si no hay compras)
+          example: 1430
+
+    # ----------------------------------------------------------------
+    # INVERSIONES
+    # ----------------------------------------------------------------
+    InversionRequest:
+      type: object
+      required: [producto, tipo, moneda, capitalInvertido, fechaInicio, tna]
+      properties:
+        producto:
+          type: string
+          maxLength: 200
+          example: Fondo Mercado Pago
+        tipo:
+          $ref: '#/components/schemas/TipoInversion'
+        moneda:
+          $ref: '#/components/schemas/Moneda'
+        capitalInvertido:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          example: 1000000
+        fechaInicio:
+          type: string
+          format: date
+          example: '2026-09-01'
+        tna:
+          type: number
+          description: Rentabilidad anual (TNA) como fracción. 0.32 = 32 %.
+          minimum: 0
+          example: 0.32
+        plazoDias:
+          type: integer
+          minimum: 1
+          description: Plazo en días (opcional). Si se omite, los días se cuentan hasta hoy.
+          example: 30
+
+    Inversion:
+      allOf:
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: integer
+              format: int64
+              readOnly: true
+            diasContados:
+              type: integer
+              readOnly: true
+              description: Si hay plazo, min(plazoDias, hoy − fechaInicio); si no, hoy − fechaInicio. Nunca negativo.
+            gananciaALaFecha:
+              type: number
+              readOnly: true
+              description: capital × TNA × días / 365 (interés simple), en la moneda de la inversión
+            valorActualEstimado:
+              type: number
+              readOnly: true
+              description: capital + gananciaALaFecha, en la moneda de la inversión
+            gananciaProyectada1Anio:
+              type: number
+              readOnly: true
+              description: capital × TNA, en la moneda de la inversión
+            valorActualArs:
+              type: number
+              readOnly: true
+              description: Valor actual convertido a ARS con el dólar de la configuración
+            valorActualUsd:
+              type: number
+              readOnly: true
+              description: Valor actual convertido a USD con el dólar de la configuración
+            gananciaALaFechaArs:
+              type: number
+              readOnly: true
+              description: Ganancia a la fecha convertida a ARS
+        - $ref: '#/components/schemas/InversionRequest'
+
+    # ----------------------------------------------------------------
+    # RESUMEN
+    # ----------------------------------------------------------------
+    ResumenMensual:
+      type: object
+      properties:
+        meses:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResumenMes'
+        totales:
+          $ref: '#/components/schemas/ResumenTotales'
+
+    ResumenMes:
+      type: object
+      properties:
+        mes:
+          type: string
+          format: date
+          description: Primer día del mes
+          example: '2026-11-01'
+        ingresosArs:
+          type: number
+          example: 1950000
+        gastosArs:
+          type: number
+          example: 760000
+        usdComprados:
+          type: number
+          example: 500
+        costoUsdArs:
+          type: number
+          description: Costo en pesos de los USD comprados
+          example: 715000
+        cotizacionPromedio:
+          type: number
+          description: costoUsdArs / usdComprados (0 si no hubo compras)
+          example: 1430
+        saldoLibreArs:
+          type: number
+          description: ingresosArs − gastosArs − costoUsdArs
+          example: 475000
+        porcentajeIngresoAAhorroUsd:
+          type: number
+          description: costoUsdArs / ingresosArs como fracción (0 si no hubo ingresos)
+          example: 0.3667
+        cumplimientoObjetivo:
+          type: number
+          description: usdComprados / objetivoAhorroMensualUsd como fracción. 1 = objetivo cumplido.
+          example: 1
+        faltanParaObjetivoUsd:
+          type: number
+          description: max(0, objetivo − usdComprados)
+          example: 0
+
+    ResumenTotales:
+      type: object
+      description: Fila TOTAL del resumen (suma de los meses devueltos)
+      properties:
+        ingresosArs:
+          type: number
+        gastosArs:
+          type: number
+        usdComprados:
+          type: number
+        costoUsdArs:
+          type: number
+        cotizacionPromedio:
+          type: number
+        saldoLibreArs:
+          type: number
+        porcentajeIngresoAAhorroUsd:
+          type: number
+
+    ResumenPatrimonio:
+      type: object
+      properties:
+        totalInversionesArs:
+          type: number
+          description: Total en inversiones y ahorros (ARS)
+        totalInversionesUsd:
+          type: number
+          description: Total en inversiones y ahorros (USD equivalente)
+        gananciaALaFechaArs:
+          type: number
+          description: Ganancia estimada a la fecha (ARS)
+        gananciaProyectada1AnioArs:
+          type: number
+          description: Ganancia estimada proyectada a 1 año (ARS)
+        rendimientoAnualPonderado:
+          type: number
+          description: gananciaProyectada1AnioArs / totalInversionesArs como fracción
+        costoObjetivoMensualArs:
+          type: number
+          description: Lo que cuesta hoy el objetivo mensual (objetivo USD × dólar de referencia)
+        porcentajeIngresoPrimerMes:
+          type: number
+          description: costoObjetivoMensualArs / ingresos del primer mes del resumen, como fracción
+
+    ProyeccionAhorro:
+      type: object
+      properties:
+        meses:
+          type: integer
+        aporteMensualUsd:
+          type: number
+        rendimientoMensual:
+          type: number
+          description: rendimientoAnualPonderado / 12
+        ahorroActualUsd:
+          type: number
+          description: Ahorro actual en USD equivalente (punto de partida)
+        ahorroActualHaciaElFuturoUsd:
+          type: number
+          description: Ahorro actual capitalizado durante los meses proyectados
+        aportesAcumuladosUsd:
+          type: number
+          description: Aportes mensuales acumulados con rendimiento
+        ahorroTotalProyectadoUsd:
+          type: number
+        ahorroTotalProyectadoArs:
+          type: number
+          description: Al dólar de referencia constante
+        gananciaProyectadaUsd:
+          type: number
+          description: ahorroTotalProyectadoUsd − ahorroActualUsd − aporteMensualUsd × meses
+
+    # ----------------------------------------------------------------
+    # ERROR
+    # ----------------------------------------------------------------
+    Error:
+      type: object
+      required: [codigo, mensaje]
+      properties:
+        codigo:
+          type: string
+          example: VALIDACION
+        mensaje:
+          type: string
+          example: El campo montoArs debe ser mayor a 0
+        detalles:
+          type: array
+          items:
+            type: string
