@@ -10,6 +10,7 @@ info:
     |----------------|-----------------------------------------------------|
     | Config         | `/configuracion`                                    |
     | Ingresos       | `/ingresos`                                         |
+    | Categorías     | `/categorias-gasto`                                 |
     | Gastos         | `/gastos`                                           |
     | Compras USD    | `/compras-usd`                                      |
     | Inversiones    | `/inversiones`                                      |
@@ -31,6 +32,8 @@ tags:
     description: Parámetros generales (hoja Config)
   - name: Ingresos
     description: Cobros en pesos (hoja Ingresos)
+  - name: CategoriasGasto
+    description: Categorías de gasto (lista editable, con baja lógica)
   - name: Gastos
     description: Gastos en pesos por categoría (hoja Gastos)
   - name: ComprasUsd
@@ -106,7 +109,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/IngresoRequest'
+              $ref: '#/components/schemas/Ingreso'
       responses:
         '201':
           description: Ingreso creado
@@ -142,7 +145,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/IngresoRequest'
+              $ref: '#/components/schemas/Ingreso'
       responses:
         '200':
           description: Ingreso actualizado
@@ -165,6 +168,106 @@ paths:
           $ref: '#/components/responses/NoEncontrado'
 
   # ------------------------------------------------------------------
+  # CATEGORÍAS DE GASTO
+  # ------------------------------------------------------------------
+  /categorias-gasto:
+    get:
+      tags: [CategoriasGasto]
+      summary: Listar categorías de gasto
+      operationId: listarCategoriasGasto
+      parameters:
+        - name: soloActivas
+          in: query
+          required: false
+          description: Si es true omite las categorías dadas de baja. Usarlo en el desplegable de gastos.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Lista de categorías ordenada por nombre
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoriaGasto'
+    post:
+      tags: [CategoriasGasto]
+      summary: Crear una categoría
+      operationId: crearCategoriaGasto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoriaGastoRequest'
+      responses:
+        '201':
+          description: Categoría creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoriaGasto'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+
+  /categorias-gasto/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [CategoriasGasto]
+      summary: Obtener una categoría
+      operationId: obtenerCategoriaGasto
+      responses:
+        '200':
+          description: Categoría encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoriaGasto'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [CategoriasGasto]
+      summary: Modificar una categoría
+      description: 'Permite renombrarla y también reactivarla (activa: true).'
+      operationId: actualizarCategoriaGasto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoriaGastoRequest'
+      responses:
+        '200':
+          description: Categoría actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoriaGasto'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+    delete:
+      tags: [CategoriasGasto]
+      summary: Eliminar o dar de baja una categoría
+      description: |
+        Si la categoría no tiene gastos, se elimina. Si ya tiene gastos, se da de baja
+        (`activa = false`) para conservar el historial. En ambos casos responde 204.
+      operationId: eliminarCategoriaGasto
+      responses:
+        '204':
+          description: Categoría eliminada o dada de baja
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  # ------------------------------------------------------------------
   # GASTOS
   # ------------------------------------------------------------------
   /gastos:
@@ -175,12 +278,13 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
-        - name: categoria
+        - name: categoriaId
           in: query
           required: false
           description: Filtra por categoría
           schema:
-            $ref: '#/components/schemas/CategoriaGasto'
+            type: integer
+            format: int64
       responses:
         '200':
           description: Lista de gastos ordenada por fecha
@@ -193,7 +297,9 @@ paths:
     post:
       tags: [Gastos]
       summary: Registrar un gasto
-      description: No se registran acá las compras de dólares; para eso usar `/compras-usd`.
+      description: |
+        No se registran acá las compras de dólares; para eso usar `/compras-usd`.
+        La categoría debe existir y estar activa; si no, responde 400.
       operationId: crearGasto
       requestBody:
         required: true
@@ -269,6 +375,13 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
+        - name: inversionId
+          in: query
+          required: false
+          description: Solo las compras asociadas a esa inversión
+          schema:
+            type: integer
+            format: int64
       responses:
         '200':
           description: Compras ordenadas por fecha
@@ -281,6 +394,9 @@ paths:
     post:
       tags: [ComprasUsd]
       summary: Registrar una compra de dólares
+      description: |
+        `inversionId` es opcional. Si se informa, la inversión debe existir y estar en USD;
+        si no, responde 400.
       operationId: crearCompraUsd
       requestBody:
         required: true
@@ -369,7 +485,9 @@ paths:
     get:
       tags: [Inversiones]
       summary: Listar inversiones y ahorros
-      description: Devuelve cada producto con sus valores calculados a la fecha de la consulta.
+      description: |
+        Devuelve cada inversión con sus valores calculados a la fecha de la consulta.
+        Una inversión está activa si `fechaRescate` es nula o futura.
       operationId: listarInversiones
       parameters:
         - name: moneda
@@ -382,6 +500,13 @@ paths:
           required: false
           schema:
             $ref: '#/components/schemas/TipoInversion'
+        - name: soloActivas
+          in: query
+          required: false
+          description: Si es true omite las inversiones ya rescatadas
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Lista de inversiones
@@ -503,7 +628,9 @@ paths:
     get:
       tags: [Resumen]
       summary: Cuánto tengo ahorrado hoy
-      description: Totales de inversiones y ahorros valuados al dólar de referencia de la configuración.
+      description: |
+        Totales de las inversiones **activas** valuadas al dólar de referencia de la configuración.
+        Las rescatadas no suman al total; su ganancia aparece en `gananciaRealizadaArs`.
       operationId: obtenerResumenPatrimonio
       responses:
         '200':
@@ -518,7 +645,7 @@ paths:
       tags: [Resumen]
       summary: Proyección de ahorro total
       description: |
-        Proyección simple: usa el rendimiento ponderado actual de la cartera y mantiene
+        Proyección simple: usa el rendimiento ponderado de las inversiones activas y mantiene
         constante el dólar. No considera inflación ni devaluación.
 
         - `ahorroActualFuturoUsd = ahorroActualUsd * (1 + rendimientoMensual)^meses`
@@ -595,6 +722,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    Conflicto:
+      description: Conflicto con datos existentes (por ejemplo, nombre duplicado)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
 
   schemas:
     # ----------------------------------------------------------------
@@ -603,22 +736,6 @@ components:
     Moneda:
       type: string
       enum: [ARS, USD]
-
-    CategoriaGasto:
-      type: string
-      description: Mismas categorías que la lista desplegable del Excel
-      enum:
-        - VIVIENDA
-        - SERVICIOS
-        - SUPERMERCADO
-        - TRANSPORTE
-        - SALUD
-        - OCIO
-        - SUSCRIPCIONES
-        - EDUCACION
-        - ROPA
-        - IMPUESTOS
-        - OTROS
 
     TipoInversion:
       type: string
@@ -667,11 +784,43 @@ components:
           example: 12
 
     # ----------------------------------------------------------------
+    # CATEGORÍAS DE GASTO
+    # ----------------------------------------------------------------
+    CategoriaGastoRequest:
+      type: object
+      required: [nombre]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Único (sin distinguir mayúsculas)
+          example: Mascotas
+        activa:
+          type: boolean
+          default: true
+          description: false = dada de baja (no se puede elegir en gastos nuevos)
+
+    CategoriaGasto:
+      allOf:
+        - type: object
+          required: [id, activa]
+          properties:
+            id:
+              type: integer
+              format: int64
+              readOnly: true
+            activa:
+              type: boolean
+              readOnly: true
+        - $ref: '#/components/schemas/CategoriaGastoRequest'
+
+    # ----------------------------------------------------------------
     # INGRESOS
     # ----------------------------------------------------------------
     IngresoRequest:
       type: object
-      required: [fecha, concepto, montoArs]
+      required: [fecha, concepto, monto]
       properties:
         fecha:
           type: string
@@ -681,8 +830,9 @@ components:
           type: string
           maxLength: 200
           example: Sueldo
-        montoArs:
+        monto:
           type: number
+          description: Monto en pesos
           minimum: 0
           exclusiveMinimum: true
           example: 1800000
@@ -703,20 +853,24 @@ components:
     # ----------------------------------------------------------------
     GastoRequest:
       type: object
-      required: [fecha, categoria, concepto, montoArs]
+      required: [fecha, categoriaId, concepto, monto]
       properties:
         fecha:
           type: string
           format: date
           example: '2026-11-08'
-        categoria:
-          $ref: '#/components/schemas/CategoriaGasto'
+        categoriaId:
+          type: integer
+          format: int64
+          description: Id de una categoría activa
+          example: 3
         concepto:
           type: string
           maxLength: 200
           example: Compras del mes
-        montoArs:
+        monto:
           type: number
+          description: Monto en pesos
           minimum: 0
           exclusiveMinimum: true
           example: 220000
@@ -730,6 +884,10 @@ components:
               type: integer
               format: int64
               readOnly: true
+            categoriaNombre:
+              type: string
+              readOnly: true
+              example: Supermercado
         - $ref: '#/components/schemas/GastoRequest'
 
     # ----------------------------------------------------------------
@@ -754,11 +912,14 @@ components:
           minimum: 0
           exclusiveMinimum: true
           example: 1430
-        destino:
-          type: string
-          maxLength: 200
-          description: Dónde lo guardé / destino
-          example: Fondo USD Santander
+        inversionId:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            Inversión donde quedaron estos dólares (opcional). Debe estar en USD.
+            Si la inversión se elimina, la compra se conserva con este campo en null.
+          example: 7
 
     CompraUsd:
       allOf:
@@ -774,6 +935,11 @@ components:
               readOnly: true
               description: usdComprados × cotizacionCompra
               example: 715000
+            inversionNombre:
+              type: string
+              nullable: true
+              readOnly: true
+              example: Fondo USD Santander
         - $ref: '#/components/schemas/CompraUsdRequest'
 
     ResumenComprasUsd:
@@ -795,9 +961,9 @@ components:
     # ----------------------------------------------------------------
     InversionRequest:
       type: object
-      required: [producto, tipo, moneda, capitalInvertido, fechaInicio, tna]
+      required: [nombre, tipo, moneda, capitalInvertido, fechaInicio, tna]
       properties:
-        producto:
+        nombre:
           type: string
           maxLength: 200
           example: Fondo Mercado Pago
@@ -824,6 +990,15 @@ components:
           minimum: 1
           description: Plazo en días (opcional). Si se omite, los días se cuentan hasta hoy.
           example: 30
+        fechaRescate:
+          type: string
+          format: date
+          nullable: true
+          description: |
+            Fecha en que se cobró o rescató. Debe ser igual o posterior a `fechaInicio`.
+            Sin fecha (o con fecha futura) la inversión está activa. Informarla la da de baja
+            del patrimonio y congela su ganancia en esa fecha.
+          example: '2026-11-30'
 
     Inversion:
       allOf:
@@ -834,14 +1009,20 @@ components:
               type: integer
               format: int64
               readOnly: true
+            activa:
+              type: boolean
+              readOnly: true
+              description: true si fechaRescate es nula o posterior a hoy
             diasContados:
               type: integer
               readOnly: true
-              description: Si hay plazo, min(plazoDias, hoy − fechaInicio); si no, hoy − fechaInicio. Nunca negativo.
+              description: |
+                Días desde fechaInicio hasta la fecha de corte, que es fechaRescate si ya se rescató
+                u hoy si sigue activa. Si hay plazo, se limita a plazoDias. Nunca negativo.
             gananciaALaFecha:
               type: number
               readOnly: true
-              description: capital × TNA × días / 365 (interés simple), en la moneda de la inversión
+              description: capital × TNA × días / 365 (interés simple), en la moneda de la inversión. Si ya se rescató, queda fija en esa fecha.
             valorActualEstimado:
               type: number
               readOnly: true
@@ -943,10 +1124,10 @@ components:
       properties:
         totalInversionesArs:
           type: number
-          description: Total en inversiones y ahorros (ARS)
+          description: Total en inversiones activas (ARS)
         totalInversionesUsd:
           type: number
-          description: Total en inversiones y ahorros (USD equivalente)
+          description: Total en inversiones activas (USD equivalente)
         gananciaALaFechaArs:
           type: number
           description: Ganancia estimada a la fecha (ARS)
@@ -962,6 +1143,12 @@ components:
         porcentajeIngresoPrimerMes:
           type: number
           description: costoObjetivoMensualArs / ingresos del primer mes del resumen, como fracción
+        gananciaRealizadaArs:
+          type: number
+          description: Ganancia (en ARS) de las inversiones ya rescatadas, congelada en su fecha de rescate
+        cantidadInversionesActivas:
+          type: integer
+          description: Cuántas inversiones siguen activas
 
     ProyeccionAhorro:
       type: object
@@ -1003,7 +1190,7 @@ components:
           example: VALIDACION
         mensaje:
           type: string
-          example: El campo montoArs debe ser mayor a 0
+          example: El campo monto debe ser mayor a 0
         detalles:
           type: array
           items:
